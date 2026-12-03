@@ -1,0 +1,9 @@
+# Runtime dependencies of the prediction API (kept small on purpose: no scikit-learn, no mlflow).
+# Versions are the ones the project was built and tested with.
+numpy==2.5.4
+onnxruntime==1.31.0
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+prometheus-client==0.26.0
+PyYAML==6.0.3

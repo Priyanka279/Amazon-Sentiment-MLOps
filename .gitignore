@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.env
+# generated
+models/candidate/
+models/current/
+models/current.staging/
+models/archive/
+reports/
+mlflow.db
+mlruns/
+mlartifacts/
+mlflow_data/
+airflow_data/
+data/predictions/*.jsonl
+data/incoming/*
+!data/incoming/.gitkeep

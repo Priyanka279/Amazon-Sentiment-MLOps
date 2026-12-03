@@ -1,0 +1,70 @@
+# One-time:  cp .env.example .env     (sets the user id so bind-mounted folders stay writable)
+# Start:     docker compose up --build -d
+# Then train + promote a first model (see README, "Docker").
+#
+#   api      http://localhost:8000   (docs at /docs, metrics at /metrics)
+#   mlflow   http://localhost:5000
+#   airflow  http://localhost:8080   (login: admin, password in airflow_data/standalone_admin_password.txt)
+#   prometheus (optional)  docker compose --profile monitoring up -d   -> http://localhost:9090
+
+x-user: &user
+  user: "${HOST_UID:-1000}:${HOST_GID:-0}"
+
+services:
+  mlflow:
+    <<: *user
+    build: { context: ., target: train }
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --serve-artifacts
+    environment:
+      MLFLOW_SERVER_ALLOWED_HOSTS: "*"
+      HOME: /tmp
+    volumes: ["./mlflow_data:/mlflow"]
+    ports: ["5000:5000"]
+
+  api:
+    <<: *user
+    build: { context: ., target: serve }
+    environment:
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
+    volumes:
+      - ./models:/app/models:ro          # the API only reads models; promotion writes them
+      - ./data/predictions:/app/data/predictions
+    ports: ["8000:8000"]
+    restart: unless-stopped
+
+  trainer:          # one-off CLI container:  docker compose --profile tools run --rm trainer train
+    <<: *user
+    build: { context: ., target: train }
+    entrypoint: ["python", "-m", "sentiment_mlops.cli"]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      HOME: /tmp
+    volumes: ["./:/app"]
+    depends_on: [mlflow]
+    profiles: ["tools"]
+
+  airflow:
+    user: "${HOST_UID:-1000}:0"
+    build: { context: ., dockerfile: docker/airflow.Dockerfile }
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /app/airflow/dags
+      PROJECT_ROOT: /app
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      HOME: /opt/airflow
+    volumes:
+      - ./:/app
+      - ./airflow_data:/opt/airflow
+    ports: ["8080:8080"]
+    depends_on: [mlflow]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes: ["./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    profiles: ["monitoring"]

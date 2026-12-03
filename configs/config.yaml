@@ -1,0 +1,59 @@
+project:
+  name: amazon-sentiment-mlops
+
+paths:
+  raw_data: data/raw/reviews.csv          # put the real Amazon reviews file here
+  incoming_dir: data/incoming             # new labelled batches land here (picked up by retraining)
+  models_dir: models                      # models/candidate, models/current, models/archive
+  predictions_log: data/predictions/predictions.jsonl
+  reports_dir: reports
+
+data:
+  text_column: text                       # common aliases (reviewText, Text, review_body...) are auto-detected
+  rating_column: rating                   # aliases: overall, Score, star_rating...
+  positive_min_rating: 4                  # >= 4 stars -> positive
+  negative_max_rating: 2                  # <= 2 stars -> negative, 3 stars dropped
+  min_text_chars: 3
+  max_rows: null                          # set e.g. 200000 to subsample a huge file
+  test_size: 0.2
+  random_state: 42
+  holdout_max_rows: 20000                 # rows saved for champion/challenger comparison
+
+model:
+  tfidf:
+    max_features: 50000
+    ngram_range: [1, 2]
+    min_df: 2
+    sublinear_tf: false                   # ONNX converter does not support sublinear_tf
+  logreg:
+    C: 4.0
+    max_iter: 1000
+    class_weight: balanced
+
+mlflow:
+  enabled: true
+  tracking_uri: sqlite:///mlflow.db       # docker-compose overrides with http://mlflow:5000
+  experiment_name: amazon-sentiment
+  registered_model_name: amazon-sentiment-classifier
+  champion_alias: champion
+
+promotion:
+  metric: f1_macro
+  min_absolute: 0.80                      # never promote a model below this
+  min_improvement: 0.0                    # candidate must beat current by at least this on the shared holdout
+
+serving:
+  log_predictions: true
+  log_text: false                         # false = only features/scores are logged (privacy friendly)
+  reload_check_seconds: 15                # API checks for a newly promoted model this often
+  max_batch_size: 100
+  max_text_chars: 10000
+
+drift:
+  window_size: 5000                       # most recent N logged predictions of the live model version
+  min_samples: 200                        # below this, no verdict is given
+  psi_threshold: 0.2                      # >0.2 is the usual "significant shift" rule of thumb
+  ks_pvalue_threshold: 0.01
+  ks_stat_threshold: 0.10
+  oov_abs_increase: 0.05                  # share of tokens the model has never seen
+  positive_rate_abs_shift: 0.15
